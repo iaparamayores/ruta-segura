@@ -291,8 +291,35 @@
         });
     }
     
-    let USER_ID = localStorage.getItem('rs_uid');
-    if (!esUuid(USER_ID)) { USER_ID = nuevoUuid(); localStorage.setItem('rs_uid', USER_ID); }
+    // =========================================================================
+    // IDENTIDAD UNIFICADA: Ruta lee la sesión de Supabase compartida con Círculo
+    // =========================================================================
+    function leerIdSesionSupabase() {
+        try {
+            // La sesión de Supabase se guarda en localStorage con clave sb-{ref}-auth-token
+            const ref = SUPABASE_URL.split('//')[1].split('.')[0];
+            const clave = 'sb-' + ref + '-auth-token';
+            const raw = localStorage.getItem(clave);
+            if (!raw) return null;
+            const obj = JSON.parse(raw);
+            // Puede venir en currentSession.user.id o directo user.id
+            const id = obj?.currentSession?.user?.id || obj?.user?.id || null;
+            return esUuid(id) ? id : null;
+        } catch (e) { return null; }
+    }
+
+    // 1) Primero intentamos el ID REAL de la sesión compartida (el de Círculo)
+    let USER_ID = leerIdSesionSupabase();
+
+    // 2) Si no hay sesión (el adulto no se logueó en Círculo), usamos el temporal
+    if (!USER_ID) {
+        let temporal = localStorage.getItem('rs_uid');
+        if (!esUuid(temporal)) { temporal = nuevoUuid(); localStorage.setItem('rs_uid', temporal); }
+        USER_ID = temporal;
+    } else {
+        // Si hay sesión real, limpiamos el ID viejo para que no vuelva a aparecer
+        localStorage.removeItem('rs_uid');
+    }
     
     let ES_USUARIO = localStorage.getItem('rs_es_usuario') === 'true';
     let sosActual = null; 
