@@ -290,6 +290,20 @@
             return v.toString(16);
         });
     }
+        // Chequeo de vencimiento de Notificaciones Push
+(function chequearVencimientoPush() {
+    const premiumFin = localStorage.getItem('cv_premium_fin'); // O 'rs_premium_fin' para Ruta
+    if (premiumFin) {
+        const hoy = new Date();
+        const vencimiento = new Date(premiumFin);
+        if (hoy > vencimiento) {
+            alert('⚠️ Tu período de prueba de Notificaciones ha vencido.\nPor favor, contactá a soporte para renovar y seguir recibiendo alertas.');
+            localStorage.removeItem('cv_push_activado');
+            localStorage.removeItem('cv_premium_fin');
+            // Opcional: ocultar el botón de avisos o mostrar uno de "Renovar"
+        }
+    }
+})();
     
     // =========================================================================
     // IDENTIDAD UNIFICADA: Ruta lee la sesión de Supabase compartida con Círculo
