@@ -1299,94 +1299,101 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     // =========================================================================
-    // 10. PUSH VAPID Y NOTIFICACIONES (CON SUSCRIPCIÓN DE 14 DÍAS)
     // =========================================================================
-    (function(){
-      function urlBase64ToUint8Array(base64String) {
-        const padding = '='.repeat((4 - base64String.length % 4) % 4);
-        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-        const rawData = atob(base64);
-        const outputArray = new Uint8Array(rawData.length);
-        for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
-        return outputArray;
-      }
-      
-      document.addEventListener('DOMContentLoaded', function(){
-        var btn = document.getElementById('btnAvisos');
-        if (!btn) return;
+// 10. PUSH VAPID Y NOTIFICACIONES (14 DÍAS DE PRUEBA)
+// =========================================================================
+(function(){
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+  }
+  
+  document.addEventListener('DOMContentLoaded', function(){
+    var btn = document.getElementById('btnAvisos');
+    if (!btn) return;
 
-        btn.addEventListener('click', async function(){
-          try {
-            if (!('serviceWorker' in navigator) || !('PushManager' in window)) { 
-                alert('❌ Este navegador no soporta push'); 
-                return; 
-            }
-            
-            var perm = await Notification.requestPermission();
-            if (perm !== 'granted') { 
-                alert('❌ Permiso: ' + perm); 
-                return; 
-            }
-            
-            var reg = await navigator.serviceWorker.ready;
-            var r = await fetch('https://vqezdcdalprvjdtdrqzx.supabase.co/functions/v1/push-init');
-            var j = await r.json();
-            if (!j.publicKey) { 
-                alert('❌ No se pudo obtener la clave pública'); 
-                return; 
-            }
-            
-            var vieja = await reg.pushManager.getSubscription();
-            if (vieja) { await vieja.unsubscribe(); }
-            
-            var sub = await reg.pushManager.subscribe({ 
-                userVisibleOnly: true, 
-                applicationServerKey: urlBase64ToUint8Array(j.publicKey) 
-            });
-            
-            var json = sub.toJSON();
-            await sb.from('push_subs').delete().eq('user_id', USER_ID);
-            await new Promise(resolve => setTimeout(resolve, 500));
-            
-            // Calcular fecha de vencimiento (Hoy + 14 días)
-            let fechaFin = new Date();
-            fechaFin.setDate(fechaFin.getDate() + 14);
-            let fechaString = fechaFin.toISOString().split('T')[0];
-            
-            var ins = await sb.from('push_subs').insert({ 
-                endpoint: json.endpoint, 
-                p256dh: json.keys.p256dh, 
-                auth: json.keys.auth, 
-                user_id: USER_ID,
-                rol: ES_USUARIO ? 'usuario' : 'cuidador',
-                premium_fin: fechaString
-            });
-            
-            if (ins.error) throw ins.error;
-            
-            alert('✅ AVISOS ACTIVADOS correctamente\n🎁 Tenés 14 días de prueba Premium.');
-              localStorage.setItem('rs_push_activado', 'true');
-            
-            btn.style.display = 'none';
-            
-          } catch(e) { 
-            alert('❌ Error push: ' + e.message); 
-          }
+    btn.addEventListener('click', async function(){
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) { 
+            alert('❌ Este navegador no soporta push'); 
+            return; 
+        }
+        
+        var perm = await Notification.requestPermission();
+        if (perm !== 'granted') { 
+            alert('❌ Permiso: ' + perm); 
+            return; 
+        }
+        
+        var reg = await navigator.serviceWorker.ready;
+        
+        // ⭐ CLAVE: Verificar si ya hay suscripción activa
+        var vieja = await reg.pushManager.getSubscription();
+        if (vieja) {
+            alert('✅ Ya tenés notificaciones activadas. No hace falta hacer nada.');
+            return; // ⭐ Salir sin hacer nada
+        }
+        
+        // Solo si no hay suscripción, obtener la clave pública
+        var r = await fetch('https://vqezdcdalprvjdtdrqzx.supabase.co/functions/v1/push-init');
+        var j = await r.json();
+        if (!j.publicKey) { 
+            alert('❌ No se pudo obtener la clave pública'); 
+            return; 
+        }
+        
+        // Crear nueva suscripción
+        var sub = await reg.pushManager.subscribe({ 
+            userVisibleOnly: true, 
+            applicationServerKey: urlBase64ToUint8Array(j.publicKey) 
         });
-      });
-      
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.ready.then(function(registration) {
-          registration.addEventListener('notificationclick', function(event) {
-            event.notification.close();
-            window.focus();
-            if (event.notification.data && event.notification.data.tipo === 'sos-push') {
-              alertarEmergencia({ lat: event.notification.data.lat, lon: event.notification.data.lon });
-            }
-          });
+        
+        var json = sub.toJSON();
+        
+        // Calcular fecha de vencimiento (Hoy + 14 días)
+        let fechaFin = new Date();
+        fechaFin.setDate(fechaFin.getDate() + 14);
+        let fechaString = fechaFin.toISOString().split('T')[0];
+        
+        // Insertar en Supabase (sin borrar nada previo)
+        var ins = await sb.from('push_subs').insert({ 
+            endpoint: json.endpoint, 
+            p256dh: json.keys.p256dh, 
+            auth: json.keys.auth, 
+            user_id: USER_ID,
+            rol: ES_USUARIO ? 'usuario' : 'cuidador',
+            premium_fin: fechaString // ⭐ 14 días de prueba
         });
+        
+        if (ins.error) throw ins.error;
+        
+        alert('✅ AVISOS ACTIVADOS correctamente\n🎁 Tenés 14 días de prueba Premium.');
+        localStorage.setItem('rs_push_activado', 'true');
+        
+        btn.style.display = 'none';
+        
+      } catch(e) { 
+        alert('❌ Error push: ' + e.message); 
       }
-    })();
+    });
+  });
+  
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.ready.then(function(registration) {
+      registration.addEventListener('notificationclick', function(event) {
+        event.notification.close();
+        window.focus();
+        if (event.notification.data && event.notification.data.tipo === 'sos-push') {
+          alertarEmergencia({ lat: event.notification.data.lat, lon: event.notification.data.lon });
+        }
+      });
+    });
+  }
+})();
 
     // =========================================================================
     // 11. CONTROL DE SUSCRIPCIÓN PREMIUM
