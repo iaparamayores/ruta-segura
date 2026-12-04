@@ -1,141 +1,118 @@
-// Ruta Segura SW v3.6 - URL absoluta fija + scope corregido
-const CACHE = 'ruta-segura-v6';
-const SUPA_URL = 'https://vqezdcdalprvjdtdrqzx.supabase.co';
-const SUPA_ANON = 'sb_publishable_5RI8bz70kqj7H2TIX6H8uQ_LlZnQtKO';
-const APP_URL = 'https://iaparamayores.github.io/ruta-segura/';
+const CACHE_NAME = 'ruta-segura-v1';
+const SUPABASE_URL = 'https://vqezdcdalprvjdtdrqzx.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_5RI8bz70kqj7H2TIX6H8uQ_LlZnQtKO';
 
-self.addEventListener('install', () => { self.skipWaiting(); });
+const urlsToCache = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/icon-192.png',
+  '/icon-512.png'
+];
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(urlsToCache))
   );
 });
 
-self.addEventListener('fetch', (e) => {
-  if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request)
-        .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, copy));
-          return res;
+self.addEventListener('fetch', event => {
+  event.respondWith(
+    caches.match(event.request)
+      .then(response => response || fetch(event.request))
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys().then(cacheNames => {
+      return Promise.all(
+        cacheNames.map(cacheName => {
+          if (cacheName !== CACHE_NAME) {
+            return caches.delete(cacheName);
+          }
         })
-        .catch(() => caches.match(e.request))
-    );
-    return;
-  }
-  if (e.request.url.startsWith(self.location.origin)) {
-    e.respondWith(
-      caches.match(e.request).then(cached => {
-        const fresco = fetch(e.request).then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, copy));
-          return res;
-        });
-        return cached || fresco;
+      );
+    })
+  );
+});
+
+self.addEventListener('push', event => {
+  const data = event.data ? event.data.json() : {};
+  
+  const options = {
+    body: data.body || 'Nueva notificación',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    vibrate: [200, 100, 200],
+    data: data.data || {},
+    actions: [
+      { action: 'abrir', title: 'Abrir app' }
+    ]
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Ruta Segura', options)
+  );
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  
+  if (event.action === 'abrir') {
+    event.waitUntil(
+      clients.matchAll({ type: 'window' }).then(clientList => {
+        for (const client of clientList) {
+          if ('focus' in client) return client.focus();
+        }
+        if (clients.openWindow) return clients.openWindow('/');
       })
     );
   }
 });
 
-self.addEventListener('push', (e) => {
-  e.waitUntil((async () => {
-    let payload = {};
-    try {
-      payload = e.data ? e.data.json() : {};
-    } catch (err) {
-      console.error('Error parsing push payload', err);
-    }
-
-    const title = payload.title || '🚨 Ruta Segura';
-    const body = payload.body || 'Tocá para ver más detalles.';
-    const icon = payload.icon || './icon-192.png';
-    const badge = payload.badge || './icon-192.png';
-    const tag = payload.tag || 'ruta-segura-general';
-    const requireInteraction = payload.requireInteraction !== false;
-    
-    let vibrate = [500, 200, 500];
-    if (payload.data && payload.data.tipo === 'sos') {
-      vibrate = [1000, 500, 1000, 500, 1000];
-    } else if (payload.data && payload.data.tipo === 'alerta_nocturna') {
-      vibrate = [2000, 500, 2000, 500, 2000];
-    }
-
-    let url = APP_URL;
-    
-    if (payload.data && payload.data.tipo === 'sos') {
-       let lat = payload.data.lat;
-       let lon = payload.data.lon;
-       if (!lat || !lon) {
-           try {
-              const r = await fetch(SUPA_URL + '/rest/v1/sos_ruta?select=id,lat,lon&order=id.desc&limit=1', {
-                headers: { 'apikey': SUPA_ANON, 'Authorization': 'Bearer ' + SUPA_ANON }
-              });
-              const d = await r.json();
-              if (d && d[0] && d[0].lat != null) { lat = d[0].lat; lon = d[0].lon; }
-           } catch(err) {}
-       }
-       url = (lat != null) ? (APP_URL + '?sos=1&lat=' + lat + '&lon=' + lon) : (APP_URL + '?sos=1');
-    }
-
-    await self.registration.showNotification(title, {
-      body: body,
-      icon: icon,
-      badge: badge,
-      tag: tag,
-      requireInteraction: requireInteraction,
-      vibrate: vibrate,
-      data: { 
-        url: url, 
-        lat: payload.data ? payload.data.lat : null, 
-        lon: payload.data ? payload.data.lon : null,
-        tipo: payload.data ? payload.data.tipo : 'general'
-      }
-    });
-  })());
+// ⭐ CLAVE: Manejar renovación automática de suscripción
+self.addEventListener('pushsubscriptionchange', event => {
+  console.log('🔄 [SW-RS] Push subscription changed, updating...');
+  
+  event.waitUntil(
+    self.registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array('TU_VAPID_PUBLIC_KEY_AQUI')
+    })
+    .then(newSubscription => {
+      console.log('✅ [SW-RS] New subscription obtained');
+      
+      return self.clients.matchAll().then(clients => {
+        clients.forEach(client => {
+          client.postMessage({
+            type: 'PUSH_SUBSCRIPTION_UPDATED',
+            subscription: {
+              endpoint: newSubscription.endpoint,
+              keys: {
+                p256dh: newSubscription.getKey('p256dh') ? btoa(String.fromCharCode(...new Uint8Array(newSubscription.getKey('p256dh')))) : null,
+                auth: newSubscription.getKey('auth') ? btoa(String.fromCharCode(...new Uint8Array(newSubscription.getKey('auth')))) : null
+              }
+            }
+          });
+        });
+      });
+    })
+    .catch(err => {
+      console.error('❌ [SW-RS] Error renewing subscription:', err);
+    })
+  );
 });
 
-self.addEventListener('notificationclick', (e) => {
-  e.notification.close();
-  const data = e.notification.data || {};
-  
-  // Usamos la URL absoluta fija que sabemos que funciona
-  const url = data.url || APP_URL;
-  
-  e.waitUntil((async () => {
-    const clientes = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    
-    // Buscar si ya hay una ventana de Ruta Segura abierta
-    for (const c of clientes) {
-      if (c.url.includes('ruta-segura') && 'focus' in c) {
-        await c.focus();
-        if (data.tipo === 'sos' || data.tipo === 'sos-push') {
-            c.postMessage({ tipo: 'sos-push', lat: data.lat, lon: data.lon });
-        }
-        return;
-      }
-    }
-    
-    // Si no, abrir la URL absoluta directamente
-    if (clients.openWindow) {
-      await clients.openWindow(url);
-    }
-  })());
-});
-
-self.addEventListener('message', (e) => {
-  const data = e.data;
-  if (data && data.tipo === 'test-notification') {
-    self.registration.showNotification(data.titulo || '🧪 Prueba', {
-      body: data.cuerpo || 'Notificación de prueba local',
-      icon: data.icon || './icon-192.png',
-      badge: data.badge || './icon-192.png',
-      tag: data.tag || 'test-local',
-      requireInteraction: true,
-      vibrate: [500, 200, 500]
-    });
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
   }
-});
+  return outputArray;
+}
