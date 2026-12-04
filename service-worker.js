@@ -80,7 +80,7 @@ self.addEventListener('pushsubscriptionchange', event => {
   event.waitUntil(
     self.registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array('TU_VAPID_PUBLIC_KEY_AQUI')
+      applicationServerKey: urlBase64ToUint8Array('BPNYOprLuqwHuw2e00hIGveHLseTtCpqugXJII71hykXjXIcCafEfs_hCeKc2W0OzwtBwnPqQ2VEVyoQDY21eLI')
     })
     .then(newSubscription => {
       console.log('✅ [SW-RS] New subscription obtained');
